@@ -187,6 +187,13 @@ void pusch_processor_impl::process(span<uint8_t>                    data,
     enable_transform_precoding = true;
     n_rs_id                    = dmrs_config.n_rs_id;
   }
+  
+   logger.info(
+       "Raja PUSCH TP CHECK: rnti=0x{:x} mod={} TP={}",
+       pdu.rnti,
+       to_string(pdu.mcs_descr.modulation),
+       enable_transform_precoding
+   );
 
   // Configure the channel estimator.
   dmrs_pusch_estimator::configuration ch_est_config;
@@ -194,6 +201,9 @@ void pusch_processor_impl::process(span<uint8_t>                    data,
   if (enable_transform_precoding) {
     ch_est_config.sequence_config = dmrs_pusch_estimator::low_papr_sequence_configuration{.n_rs_id = n_rs_id};
   } else {
+
+	  printf("[srsRAN DMRS] n_scid=%d scrambling_id=%u\n", (int)n_scid, scrambling_id);
+
     ch_est_config.sequence_config = dmrs_pusch_estimator::pseudo_random_sequence_configuration{
         .type = dmrs_type, .nof_tx_layers = pdu.nof_tx_layers, .scrambling_id = scrambling_id, .n_scid = n_scid};
   }
@@ -376,11 +386,16 @@ void pusch_processor_impl::process_data(span<uint8_t>                          d
   demod_config.nof_symbols                 = pdu.nof_symbols;
   demod_config.dmrs_symb_pos               = pdu.dmrs_symbol_mask;
   demod_config.dmrs_config_type            = demux_config.dmrs;
+  
+  fmt::print("[MSG3-DBG] gNB PUSCH decode: rnti=0x{:x} dmrs_symb_pos=0x{:04x} startSym={} nofSym={}\n",
+                pdu.rnti, pdu.dmrs_symbol_mask.to_uint64(), pdu.start_symbol_index, pdu.nof_symbols);
+  
   demod_config.nof_cdm_groups_without_data = ulsch_config.nof_cdm_groups_without_data;
   demod_config.n_id                        = pdu.n_id;
   demod_config.nof_tx_layers               = pdu.nof_tx_layers;
   demod_config.enable_transform_precoding  = enable_transform_precoding;
   demod_config.rx_ports                    = pdu.rx_ports;
+  
   dependencies->get_demodulator().demodulate(
       demodulator_buffer, notifier_adaptor.get_demodulator_notifier(), grid, ch_estimate, demod_config);
 }

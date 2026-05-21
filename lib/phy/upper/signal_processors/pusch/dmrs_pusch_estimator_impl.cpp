@@ -83,6 +83,13 @@ void dmrs_pusch_estimator_impl::estimate(channel_estimate&              estimate
               estimate.get_symbol_ch_estimate(i_symbol, i_port, i_layer), i_symbol, i_layer);
         }
         estimate.set_rsrp(ch_est_results.get_rsrp(i_layer), i_port, i_layer);
+		
+		printf("Raja [gNB TA] ta=%f snr=%f epre=%f noise=%f\n",
+                ch_est_results.get_time_alignment().to_seconds(),
+                ch_est_results.get_snr(),
+                ch_est_results.get_epre(),
+                ch_est_results.get_noise_variance());
+		
         estimate.set_time_alignment(ch_est_results.get_time_alignment(), i_port, i_layer);
         estimate.set_cfo_Hz(ch_est_results.get_cfo_Hz(), i_port, i_layer);
       }
@@ -111,6 +118,8 @@ void dmrs_pusch_estimator_impl::sequence_generation(span<cf_t>           sequenc
     const auto& sequence_config = std::get<low_papr_sequence_configuration>(config.sequence_config);
     unsigned    sequence_group  = sequence_config.n_rs_id % 30;
     low_papr_sequence_gen->generate(sequence, sequence_group, 0, 0, 1);
+	
+	printf("Raja [srsRAN DMRS] low-PAPR u=%u v=0 n_rs_id=%u\n", sequence_group, sequence_config.n_rs_id);
     return;
   }
 
@@ -128,6 +137,9 @@ void dmrs_pusch_estimator_impl::sequence_generation(span<cf_t>           sequenc
 
   // Calculate initial sequence state.
   unsigned c_init = ((nsymb * nslot + symbol + 1) * (2 * nidnscid + 1) * pow2(17) + (2 * nidnscid + nscid)) % pow2(31);
+  
+  printf("Raja - [srsRAN DMRS] slot=%u sym=%u nidnscid=%u nscid=%u cinit=0x%08x\n", \
+                                  nslot, symbol, nidnscid, nscid, c_init);
 
   // Initialize sequence.
   prg->init(c_init);
@@ -135,6 +147,15 @@ void dmrs_pusch_estimator_impl::sequence_generation(span<cf_t>           sequenc
   // Generate sequence.
   dmrs_sequence_generate(
       sequence, *prg, amplitude, DMRS_REF_POINT_K_TO_POINT_A, sequence_config.type.nof_dmrs_per_rb(), config.rb_mask);
+
+  // [MSG3-DMRS] Print PUSCH DMRS reference values tagged with slot/symbol for UE comparison
+  if (sequence.size() >= 3) {
+    fmt::print("[MSG3-DMRS] gNB slot={} sym={} cinit=0x{:08x} seq[0]=({:.4f},{:.4f}) [1]=({:.4f},{:.4f}) [2]=({:.4f},{:.4f})\n",
+               nslot, symbol, c_init,
+               sequence[0].real(), sequence[0].imag(),
+               sequence[1].real(), sequence[1].imag(),
+               sequence[2].real(), sequence[2].imag());
+  }
 }
 
 void dmrs_pusch_estimator_impl::generate(dmrs_symbol_list&        symbols,
@@ -154,9 +175,20 @@ void dmrs_pusch_estimator_impl::generate(dmrs_symbol_list&        symbols,
     if (!cfg.symbols_mask.test(ofdm_symbol_index)) {
       continue;
     }
+	
+    printf("Raja [gNB DMRS MAP] slot=%u sym=%u first_sym=%u nof_sym=%u\n",
+             cfg.slot.slot_index(),
+             ofdm_symbol_index,
+             cfg.first_symbol,
+             cfg.nof_symbols);
 
     // Select a view to the DM-RS symbols for this OFDM symbol and layer 0.
     span<cf_t> dmrs_symbols = symbols.get_symbol(dmrs_symbol_index, 0);
+
+    if (std::holds_alternative<dmrs_pusch_estimator::pseudo_random_sequence_configuration>(cfg.sequence_config)) {
+      const auto& sc = std::get<dmrs_pusch_estimator::pseudo_random_sequence_configuration>(cfg.sequence_config);
+      printf("Raja [gNB DMRS CFG] sym=%u scrambling=%u nscid=%u", ofdm_symbol_index, sc.scrambling_id, sc.n_scid);
+    }
 
     // Generate DM-RS for PUSCH.
     sequence_generation(dmrs_symbols, ofdm_symbol_index, cfg);

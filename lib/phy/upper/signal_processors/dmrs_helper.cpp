@@ -86,6 +86,7 @@ void srsran::dmrs_sequence_generate(span<srsran::cf_t>       sequence,
         // Generate DM-RS for the interval of resource blocks.
         prg.generate(sequence.first(rb_count * nof_dmrs_per_rb), amplitude);
 
+
         // Advance sequence buffer.
         sequence = sequence.last(sequence.size() - rb_count * nof_dmrs_per_rb);
 

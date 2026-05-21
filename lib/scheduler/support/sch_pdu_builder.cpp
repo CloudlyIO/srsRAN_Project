@@ -65,6 +65,12 @@ pusch_config_params srsran::get_pusch_config_f0_0_tc_rnti(const cell_configurati
 
   pusch.dmrs = make_dmrs_info_common(pusch_td_cfg, cell_cfg.pci, cell_cfg.dmrs_typeA_pos);
 
+  if (cell_cfg.ul_cfg_common.init_ul_bwp.pusch_cfg_common) {
+  fmt::print("[MSG3-DBG] gNB Msg3 DMRS symb_pos=0x{:04x} typeA_pos={}\n",
+          pusch.dmrs.dmrs_symb_pos.to_uint64(),
+          (int)cell_cfg.dmrs_typeA_pos);
+}
+
   pusch.symbols = pusch_td_cfg.symbols;
 
   pusch.mcs_table              = mcs_table;
@@ -75,6 +81,10 @@ pusch_config_params srsran::get_pusch_config_f0_0_tc_rnti(const cell_configurati
 
   pusch.nof_oh_prb        = nof_oh_prb;
   pusch.nof_harq_ack_bits = nof_harq_ack_bits;
+  
+    printf("Raja f0_0_tc_rnti FINAL DMRS: type=%s mask=0x%lx\n",
+         pusch.dmrs.config_type == dmrs_config_type::type2 ? "Type2" : "Type1",
+         pusch.dmrs.dmrs_symb_pos.to_uint64());
 
   return pusch;
 }
@@ -105,6 +115,10 @@ pusch_config_params srsran::get_pusch_config_f0_0_c_rnti(const cell_configuratio
   pusch.tp_pi2bpsk_present     = tp_pi2bpsk_present;
   pusch.use_transform_precoder = cell_cfg.use_msg3_transform_precoder();
   pusch.tb_scaling_field       = tb_scaling_field;
+  
+    printf("Raja f0_0_c_rnti FINAL DMRS: type=%s mask=0x%lx\n",
+         pusch.dmrs.config_type == dmrs_config_type::type2 ? "Type2" : "Type1",
+         pusch.dmrs.dmrs_symb_pos.to_uint64());
 
   // According to TS 38.214, Section 6.1.4.2, nof_oh_prb is set equal to xOverhead, when set; else nof_oh_prb = 0.
   // NOTE: x_overhead::not_set is mapped to 0.
@@ -151,6 +165,11 @@ pusch_config_params srsran::get_pusch_config_f0_1_c_rnti(const ue_cell_configura
   // TODO: Consider DMRS configured in PUSCH-Config. Need helpers from Phy.
   srsran_assert(ue_cell_cfg.init_bwp().ul_ded->pusch_cfg->pusch_mapping_type_a_dmrs.has_value(),
                 "No DMRS configured in PUSCH configuration");
+
+  printf("Raja f0_1_c_rnti FINAL DMRS: type=%s mask=0x%lx\n",
+         pusch.dmrs.config_type == dmrs_config_type::type2 ? "Type2" : "Type1",
+         pusch.dmrs.dmrs_symb_pos.to_uint64());
+  
   pusch.dmrs = make_dmrs_info_dedicated(pusch_td_cfg,
                                         ue_cell_cfg.cell_cfg_common.pci,
                                         ue_cell_cfg.cell_cfg_common.dmrs_typeA_pos,

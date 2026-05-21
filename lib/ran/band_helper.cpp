@@ -917,7 +917,14 @@ double srsran::band_helper::nr_arfcn_to_freq(uint32_t nr_arfcn)
   if (not is_valid_raster_param(params)) {
     return 0.0;
   }
-  return (params.F_REF_Offs_MHz * 1e6 + params.delta_F_global_kHz * (nr_arfcn - params.N_REF_Offs) * 1e3);
+
+  double result = (params.F_REF_Offs_MHz * 1e6 + \
+                   params.delta_F_global_kHz * \
+                   (nr_arfcn - params.N_REF_Offs) * 1e3);
+
+  printf("[MSG3-DBG] nr_arfcn_to_freq: ARFCN=%u => %.6f MHz\n", nr_arfcn, result / 1e6);
+
+  return result;
 }
 
 uint32_t srsran::band_helper::freq_to_nr_arfcn(double freq)

@@ -313,6 +313,21 @@ void port_channel_estimator_average_impl::compute_hop(const srsran::resource_gri
     // Extract symbols from resource grid.
     extract_layer_hop_rx_pilots(rx_pilots, grid, port, cfg_local, hop, i_layer);
 
+    // [MSG3-DMRS] Print raw received vs reference DMRS IQ for first CDM group, first symbol
+    {
+      unsigned i_cdm_dbg = i_layer / 2;
+      if (nof_dmrs_symbols > 0 && i_layer == 0) {
+        span<const cf_t> rx  = rx_pilots.get_symbol(0, i_cdm_dbg);
+        span<const cf_t> ref = pilots.get_symbol(0, 0);
+        unsigned n = std::min<unsigned>(3, std::min(rx.size(), ref.size()));
+        for (unsigned k = 0; k < n; ++k) {
+          printf("[MSG3-DMRS-RX] sym0 k=%u rx=(%.6f,%.6f) ref=(%.6f,%.6f) ratio_re=%.4f\n",
+                 k, rx[k].real(), rx[k].imag(), ref[k].real(), ref[k].imag(),
+                 (ref[k].real() != 0.0f) ? rx[k].real() / ref[k].real() : 0.0f);
+        }
+      }
+    }
+
     unsigned i_cdm = i_layer / 2;
     for (unsigned i_dmrs = 0; i_dmrs != nof_dmrs_symbols; ++i_dmrs) {
       epre += srsvec::average_power(rx_pilots.get_symbol(i_dmrs, i_cdm)) * rx_pilots.get_symbol(i_dmrs, i_cdm).size();

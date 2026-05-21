@@ -664,6 +664,14 @@ void ue_cell_grid_allocator::set_pusch_params(ul_grant_info& grant, const vrb_in
     mcs_tbs_info.emplace(sch_mcs_tbs{.mcs = prev_params.mcs, .tbs = prev_params.tbs_bytes});
     srsran_sanity_check(prev_params.mcs_table == pusch_cfg.mcs_table, "MCS table cannot change across HARQ reTxs");
   }
+  
+  fprintf(stderr, "Raja [gNB PUSCH DMRS] dmrs_type=%s scrambling_id=%u cdm_grps=%u symb_mask=0x%016lx\n",
+        pusch_cfg.dmrs.config_type == dmrs_config_type::type2 ? "Type2" : "Type1",
+        pusch_cfg.dmrs.dmrs_scrambling_id,
+        pusch_cfg.dmrs.num_dmrs_cdm_grps_no_data,
+        (unsigned long)pusch_cfg.dmrs.dmrs_symb_pos.to_uint64());
+	fprintf(stderr, "Raja [set_pusch_params ENTERED]\n");
+	fflush(stderr);
 
   srsran_sanity_check(not pusch_alloc.ul_res_grid.collides(scs, pusch_td_cfg.symbols, crbs),
                       "Invalid calculation of PUSCH RBs. Used CRBs={:i}. Allocated CRBs={}.",

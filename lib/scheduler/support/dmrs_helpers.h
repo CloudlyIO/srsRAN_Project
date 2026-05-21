@@ -255,6 +255,15 @@ inline dmrs_information make_dmrs_info_dedicated(const pusch_time_domain_resourc
   dmrs.dmrs_ports.resize(12);
   dmrs.dmrs_ports.set(0);
 
+  fmt::print(
+      "PUSCH DMRS config: type={} mapping={} add_pos={} scrambling_id={} cdm_grps={} symb_mask={:#x}\n",
+      dmrs.config_type == dmrs_config_type::type2 ? "Type2" : "Type1",
+      pusch_td_cfg.map_type == sch_mapping_type::typeA ? "TypeA" : "TypeB",
+      static_cast<unsigned>(dmrs_ul_cfg.additional_positions),
+      dmrs.dmrs_scrambling_id,
+      dmrs.num_dmrs_cdm_grps_no_data,
+      dmrs.dmrs_symb_pos.to_uint64());
+
   return dmrs;
 }
 
