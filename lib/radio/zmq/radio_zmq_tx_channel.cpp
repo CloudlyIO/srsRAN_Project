@@ -298,16 +298,17 @@ void radio_zmq_tx_channel::transmit_samples(span<const cf_t> data)
 
     // Check if the push was successful.
     if (pushed == 0) {
-      // Notify buffer overflow.
+      // Buffer full — drop remaining samples and advance timestamp.
+      // Spinning here blocks the executor in sequential mode, preventing
+      // the TX async task from draining the buffer (deadlock).
       radio_event_notifier::event_description event = {.stream_id  = stream_id,
                                                        .channel_id = channel_id,
                                                        .source     = radio_event_source::TRANSMIT,
                                                        .type       = radio_event_type::OVERFLOW,
                                                        .timestamp  = std::nullopt};
       notification_handler.on_radio_rt_event(event);
-
-      // Wait some time before trying again.
-      std::this_thread::sleep_for(circ_buffer_try_push_sleep);
+      sample_count += data.size();
+      return;
     }
 
     // Increment sample count.
@@ -364,8 +365,15 @@ bool radio_zmq_tx_channel::align(uint64_t timestamp, std::chrono::milliseconds t
              sample_count.load());
       fflush(stdout);
     }
-    transmit_samples(zeros);
-    count += zeros.size();
+    unsigned pushed = circular_buffer.try_push(zeros.begin(), zeros.end());
+    if (pushed == 0) {
+      // Buffer full during zero-fill: advance counter to target and exit.
+      // Zeros are silence — skipping them cannot corrupt real payload data.
+      sample_count.store(timestamp);
+      break;
+    }
+    sample_count += pushed;
+    count += pushed;
   }
 
   if (count > 0) {
