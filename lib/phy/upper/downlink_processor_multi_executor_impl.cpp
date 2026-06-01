@@ -21,6 +21,7 @@
  */
 
 #include "downlink_processor_multi_executor_impl.h"
+#include <cstdio>
 #include "srsran/instrumentation/traces/du_traces.h"
 #include "srsran/phy/upper/channel_processors/pdcch/formatters.h"
 #include "srsran/phy/upper/channel_processors/pdsch/formatters.h"
@@ -143,6 +144,18 @@ void downlink_processor_multi_executor_impl::process_pdsch(
 
 void downlink_processor_multi_executor_impl::process_ssb(const ssb_processor::pdu_t& pdu)
 {
+  static unsigned ssb_count = 0;
+  ssb_count++;
+  if (ssb_count <= 3 || ssb_count % 50 == 0) {
+    printf("[SSB-TRACE] SSB #%u broadcasting: sfn=%u slot=%u pci=%u beam_id=%u\n",
+           ssb_count,
+           pdu.slot.sfn(),
+           pdu.slot.slot_index(),
+           pdu.phys_cell_id,
+           pdu.ssb_idx);
+    fflush(stdout);
+  }
+
   // Notify to the state the creation of a new task.
   state.on_task_creation();
 

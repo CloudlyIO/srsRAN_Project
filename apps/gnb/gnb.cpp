@@ -72,6 +72,7 @@
 // Include ThreadSanitizer (TSAN) options if thread sanitization is enabled.
 // This include is not unused - it helps prevent false alarms from the thread sanitizer.
 #include "srsran/support/tsan_options.h"
+#include <cstdio>
 
 using namespace srsran;
 
@@ -530,20 +531,29 @@ int main(int argc, char** argv)
 
   // Start O-CU-CP
   gnb_logger.info("Starting CU-CP...");
+  printf("[ZMQ-TRACE MAIN-A] calling o_cucp start()\n"); fflush(stdout);
   o_cucp_obj.get_operation_controller().start();
+  printf("[ZMQ-TRACE MAIN-A] o_cucp start() returned\n"); fflush(stdout);
   gnb_logger.info("CU-CP started successfully");
 
+  printf("[ZMQ-TRACE MAIN-B] checking amfs_are_connected()\n"); fflush(stdout);
   if (not o_cucp_obj.get_cu_cp().get_ng_handler().amfs_are_connected()) {
     report_error("CU-CP failed to connect to AMF");
   }
+  printf("[ZMQ-TRACE MAIN-B] AMF connected OK\n"); fflush(stdout);
 
   // Connect F1-C to O-CU-CP and start listening for new F1-C connection requests.
+  printf("[ZMQ-TRACE MAIN-C] attach_cu_cp f1c_gw\n"); fflush(stdout);
   f1c_gw->attach_cu_cp(o_cucp_obj.get_cu_cp().get_f1c_handler());
 
+  printf("[ZMQ-TRACE MAIN-D] calling o_cuup start()\n"); fflush(stdout);
   o_cuup_obj.unit->get_operation_controller().start();
+  printf("[ZMQ-TRACE MAIN-D] o_cuup start() returned\n"); fflush(stdout);
 
   // Start processing.
+  printf("[ZMQ-TRACE MAIN-E] calling du_inst start() — this leads to radio start\n"); fflush(stdout);
   du_inst.get_operation_controller().start();
+  printf("[ZMQ-TRACE MAIN-E] du_inst start() returned\n"); fflush(stdout);
   metrics_mngr.start();
 
   std::unique_ptr<app_services::remote_server> remote_control_server =

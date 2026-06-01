@@ -66,14 +66,13 @@ void o_du_high_impl::start()
 {
   srsran_assert(du_hi, "Invalid DU high");
 
+  // du_hi->start() returns after configure_du_cells() + F1 setup (cells_configured),
+  // not after full cell activation. MAC cells[i] exist at this point.
   logger.info("Starting DU...");
   du_hi->start();
 
-  if (e2agent) {
-    e2agent->start();
-  }
-
-  // Configure the FAPI -> DU interface.
+  // Safe: cells[i] now exist (configure_du_cells() has run). Register FAPI handlers
+  // so that incoming slot indications drive cell_exec and unblock cell activation.
   for (unsigned i = 0; i != nof_cells; ++i) {
     du_cell_index_t cell_id        = to_du_cell_index(i);
     auto&           sector_adaptor = fapi_fastpath_adaptor->get_sector_adaptor(i).get_p7_sector_adaptor();
@@ -81,6 +80,10 @@ void o_du_high_impl::start()
     sector_adaptor.set_cell_rach_handler(du_hi->get_rach_handler(cell_id));
     sector_adaptor.set_cell_pdu_handler(du_hi->get_pdu_handler());
     sector_adaptor.set_cell_crc_handler(du_hi->get_control_info_handler(cell_id));
+  }
+
+  if (e2agent) {
+    e2agent->start();
   }
 
   logger.info("DU started successfully");
@@ -125,3 +128,4 @@ void o_du_high_impl::set_e2_agent(std::unique_ptr<e2_agent> agent)
   e2agent = std::move(agent);
   srsran_assert(e2agent, "Invalid E2 agent");
 }
+

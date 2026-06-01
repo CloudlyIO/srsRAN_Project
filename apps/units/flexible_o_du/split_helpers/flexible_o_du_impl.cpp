@@ -21,6 +21,7 @@
  */
 
 #include "flexible_o_du_impl.h"
+#include <cstdio>
 #include "srsran/du/du_low/du_low.h"
 #include "srsran/du/du_low/o_du_low.h"
 #include "srsran/du/o_du.h"
@@ -41,8 +42,11 @@ flexible_o_du_impl::flexible_o_du_impl(unsigned nof_cells_, flexible_o_du_metric
 
 void flexible_o_du_impl::start()
 {
-  du->get_operation_controller().start();
+  printf("[ZMQ-TRACE MAIN-F] flexible_o_du_impl::start() — starting RU first (non-blocking)\n"); fflush(stdout);
   ru->get_controller().get_operation_controller().start();
+  printf("[ZMQ-TRACE MAIN-F] RU started — now starting DU (will block until MAC cell activates)\n"); fflush(stdout);
+  du->get_operation_controller().start();
+  printf("[ZMQ-TRACE MAIN-F] DU started — flexible_o_du_impl::start() returning\n"); fflush(stdout);
 }
 
 void flexible_o_du_impl::stop()

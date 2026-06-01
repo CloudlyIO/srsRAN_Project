@@ -23,6 +23,7 @@
 #include "radio_zmq_rx_channel.h"
 #include "srsran/srsvec/zero.h"
 #include "srsran/support/synchronization/sync_event.h"
+#include <cstdio>
 
 using namespace srsran;
 
@@ -108,10 +109,14 @@ void radio_zmq_rx_channel::send_request()
   if (socket_type == ZMQ_REQ) {
     // Receive request.
     uint8_t dummy = 0;
+    printf("[ZMQ-TRACE T0] srsRAN-RX ch%u: sending 1-byte REQ to OAI-TX (UL request)\n", channel_id);
+    fflush(stdout);
     int     n     = ::zmq_send(sock, &dummy, sizeof(dummy), 0);
 
     // Request received.
     if (n > 0) {
+      printf("[ZMQ-TRACE T0] srsRAN-RX ch%u: REQ sent OK (n=%d), now waiting for UL IQ REP from OAI\n", channel_id, n);
+      fflush(stdout);
       logger.debug("Socket sent request.");
       state_fsm.request_sent();
       return;
@@ -156,7 +161,28 @@ void radio_zmq_rx_channel::receive_response()
     // Error happened.
     int err = ::zmq_errno();
     if (err == EFSM || err == EAGAIN) {
-      // Ignore timeout and FSM error.
+      // No UL data from OAI yet. Push zeros into circular_buffer to unblock phy_exec
+      // and allow MAC cell activation to proceed (cell_exec driven by slot ticks).
+      static std::atomic<uint64_t> zero_call_count = 0;
+      uint64_t                     zc              = ++zero_call_count;
+      if (zc <= 3 || (zc % 100000) == 0) {
+        printf("[ZMQ-ZEROS] RX ch%u: EAGAIN — pushing zeros #%lu to unblock phy_exec\n",
+               channel_id,
+               static_cast<unsigned long>(zc));
+        fflush(stdout);
+      }
+      std::fill(buffer.begin(), buffer.end(), cf_t{});
+      unsigned pushed_total = 0;
+      while (pushed_total < buffer.size()) {
+        unsigned pushed = circular_buffer.try_push(buffer.begin() + pushed_total, buffer.end());
+        if (pushed == 0) {
+          break;
+        }
+        pushed_total += pushed;
+      }
+      // Rate-limit zero generation to ~1 slot/ms so rt_prio_exec is not flooded
+      // with slot indication tasks, allowing mac_cell_exec activation to run.
+      std::this_thread::sleep_for(std::chrono::milliseconds{1});
       return;
     }
 
@@ -250,17 +276,29 @@ void radio_zmq_rx_channel::receive(span<cf_t> data)
 
   logger.debug("Requested to receive {} samples.", data.size());
 
+  printf("[ZMQ-TRACE T4] srsRAN-RX ch%u: receive() entered, need %zu samples from OAI UL\n", channel_id, data.size());
+  fflush(stdout);
+
   // Create and start a timer to inform about deadlocks.
   radio_zmq_timer timer(true);
 
   // Try to read samples from circular buffer.
-  unsigned count = 0;
+  unsigned count      = 0;
+  unsigned spin_count = 0;
   while (state_fsm.is_running() && (count != data.size())) {
     // Try to pop samples.
     unsigned popped = circular_buffer.try_pop(data.begin() + count, data.end());
 
     // Wait some time before trying again.
     if (popped == 0) {
+      spin_count++;
+      if (spin_count <= 3 || spin_count % 500 == 0) {
+        printf("[ZMQ-TRACE T4] srsRAN-RX ch%u: SPINNING got 0/%zu samples, spin=%u (OAI UL REP never arrived)\n",
+               channel_id,
+               data.size(),
+               spin_count);
+        fflush(stdout);
+      }
       std::this_thread::sleep_for(circ_buffer_try_pop_sleep);
     }
 
@@ -274,6 +312,9 @@ void radio_zmq_rx_channel::receive(span<cf_t> data)
     count += popped;
   }
 
+  printf("[ZMQ-TRACE T4] srsRAN-RX ch%u: receive() done, got %u/%zu samples\n", channel_id, count, data.size());
+  fflush(stdout);
+
   if (!state_fsm.is_running()) {
     srsvec::zero(data);
   }
@@ -281,6 +322,7 @@ void radio_zmq_rx_channel::receive(span<cf_t> data)
 
 void radio_zmq_rx_channel::start()
 {
+  printf("[ZMQ-TRACE STEP-5] radio_zmq_rx_channel::start() ch%u entered — run_async() about to fire\n", channel_id); fflush(stdout);
   stop_control.reset();
 
   sync_event start_event;

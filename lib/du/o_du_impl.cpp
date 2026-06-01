@@ -27,6 +27,7 @@
 #include "srsran/du/o_du_metrics_notifier.h"
 #include "srsran/fapi_adaptor/mac/mac_fapi_fastpath_adaptor.h"
 #include "srsran/srslog/srslog.h"
+#include <cstdio>
 
 using namespace srsran;
 using namespace srs_du;
@@ -74,8 +75,13 @@ void o_du_impl::on_new_metrics(const o_du_high_metrics& metrics)
 
 void o_du_impl::start()
 {
+  printf("[ZMQ-TRACE MAIN-G] o_du_impl::start() entered\n"); fflush(stdout);
+  printf("[ZMQ-TRACE MAIN-G] calling odu_hi->get_operation_controller().start()\n"); fflush(stdout);
   odu_hi->get_operation_controller().start();
+  printf("[ZMQ-TRACE MAIN-G] odu_hi start() returned\n"); fflush(stdout);
+  printf("[ZMQ-TRACE MAIN-G] calling odu_lo->get_operation_controller().start()\n"); fflush(stdout);
   odu_lo->get_operation_controller().start();
+  printf("[ZMQ-TRACE MAIN-G] odu_lo start() returned\n"); fflush(stdout);
 }
 
 void o_du_impl::stop()

@@ -22,6 +22,8 @@
 
 #pragma once
 
+#include <functional>
+
 namespace srsran {
 namespace srs_du {
 
@@ -31,6 +33,10 @@ struct du_manager_context {
   bool running = false;
   /// Flag used to signal that the DU was commanded to stop.
   bool stop_command_received = false;
+  /// Set after configure_du_cells() + F1 setup — MAC cells exist but activation is not yet complete.
+  bool cells_configured = false;
+  /// Called once when cells_configured transitions to true. Set by du_manager_impl::start().
+  std::function<void()> on_cells_configured;
 };
 
 } // namespace srs_du

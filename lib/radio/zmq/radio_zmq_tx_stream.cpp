@@ -21,6 +21,7 @@
  */
 
 #include "radio_zmq_tx_stream.h"
+#include <cstdio>
 #include "srsran/srsvec/conversion.h"
 
 using namespace srsran;
@@ -60,9 +61,13 @@ radio_zmq_tx_stream::radio_zmq_tx_stream(void*                     zmq_context,
 
 void radio_zmq_tx_stream::start(srsran::baseband_gateway_timestamp init_time)
 {
+  printf("[ZMQ-TRACE STEP-4] radio_zmq_tx_stream::start() entered, init_time=%lu\n", (unsigned long)init_time); fflush(stdout);
   for (auto& channel : channels) {
+    printf("[ZMQ-TRACE STEP-4] calling tx_channel->start()\n"); fflush(stdout);
     channel->start(init_time);
+    printf("[ZMQ-TRACE STEP-4] tx_channel->start() returned\n"); fflush(stdout);
   }
+  printf("[ZMQ-TRACE STEP-4] radio_zmq_tx_stream::start() done\n"); fflush(stdout);
 }
 
 void radio_zmq_tx_stream::stop()

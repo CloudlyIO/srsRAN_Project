@@ -22,8 +22,50 @@
 
 #include "radio_zmq_tx_channel.h"
 #include "srsran/support/synchronization/sync_event.h"
+#include <algorithm>
+#include <cstdio>
 
 using namespace srsran;
+
+static void print_dl_iq_summary(unsigned channel_id, unsigned msg_count, span<const cf_t> samples)
+{
+  auto window_pwr = [&](unsigned start, unsigned len) -> double {
+    unsigned end = (start < samples.size()) ? std::min<unsigned>(samples.size(), start + len) : start;
+    if (end <= start) return 0.0;
+    double s = 0.0;
+    for (unsigned i = start; i < end; ++i)
+      s += (double)samples[i].real() * samples[i].real() + (double)samples[i].imag() * samples[i].imag();
+    return s / (end - start);
+  };
+  bool any_nonzero = false;
+  for (unsigned i = 0; i < samples.size() && !any_nonzero; ++i)
+    if (samples[i].real() != 0.0F || samples[i].imag() != 0.0F) any_nonzero = true;
+  printf("[IQ-SUMMARY SRS-DL-TX] ch%u msg#%u samples=%zu sym0_pwr=%.3e pss_pwr(4400)=%.3e sss_pwr(8784)=%.3e %s\n",
+         channel_id, msg_count, samples.size(),
+         window_pwr(0, 256), window_pwr(4400, 256), window_pwr(8784, 256),
+         any_nonzero ? "HAS-SIGNAL" : "ALL-ZERO");
+  fflush(stdout);
+}
+
+static void print_dl_iq_input_summary(const char* label, unsigned channel_id, unsigned msg_count, span<const cf_t> samples)
+{
+  auto window_pwr = [&](unsigned start, unsigned len) -> double {
+    unsigned end = (start < samples.size()) ? std::min<unsigned>(samples.size(), start + len) : start;
+    if (end <= start) return 0.0;
+    double s = 0.0;
+    for (unsigned i = start; i < end; ++i)
+      s += (double)samples[i].real() * samples[i].real() + (double)samples[i].imag() * samples[i].imag();
+    return s / (end - start);
+  };
+  bool any_nonzero = false;
+  for (unsigned i = 0; i < samples.size() && !any_nonzero; ++i)
+    if (samples[i].real() != 0.0F || samples[i].imag() != 0.0F) any_nonzero = true;
+  printf("[IQ-SUMMARY %s] ch%u msg#%u samples=%zu sym0_pwr=%.3e pss_pwr(4400)=%.3e sss_pwr(8784)=%.3e %s\n",
+         label, channel_id, msg_count, samples.size(),
+         window_pwr(0, 256), window_pwr(4400, 256), window_pwr(8784, 256),
+         any_nonzero ? "HAS-SIGNAL" : "ALL-ZERO");
+  fflush(stdout);
+}
 
 static const std::set<int> VALID_SOCKET_TYPES = {ZMQ_REP};
 
@@ -135,6 +177,8 @@ void radio_zmq_tx_channel::receive_request()
 
     // Request received.
     if (n > 0) {
+      printf("[ZMQ-TRACE T2-REQ] srsRAN-TX ch%u: received 1-byte REQ from OAI-RX (n=%d), pending DL IQ to send\n", channel_id, n);
+      fflush(stdout);
       logger.debug("Socket received request.");
       state_fsm.request_received();
       return;
@@ -171,7 +215,24 @@ void radio_zmq_tx_channel::send_response()
 
   // If no samples are available return without transitioning state.
   if (count == 0) {
+    static unsigned empty_count = 0;
+    empty_count++;
+    if (empty_count <= 5 || empty_count % 1000 == 0) {
+      printf("[ZMQ-TRACE T2] srsRAN-TX ch%u: DL buffer EMPTY, cannot REP to OAI-RX (call #%u) — OAI waits forever\n",
+             channel_id,
+             empty_count);
+      fflush(stdout);
+    }
     return;
+  }
+
+  printf("[ZMQ-TRACE T2] srsRAN-TX ch%u: DL buffer has %u samples, sending REP to OAI-RX\n", channel_id, count);
+  fflush(stdout);
+
+  static unsigned dl_msg_count = 0;
+  ++dl_msg_count;
+  if (dl_msg_count <= 20 || (dl_msg_count % 1000) == 0) {
+    print_dl_iq_summary(channel_id, dl_msg_count, span<const cf_t>(buffer.data(), count));
   }
 
   // Otherwise, send samples over socket.
@@ -292,6 +353,17 @@ bool radio_zmq_tx_channel::align(uint64_t timestamp, std::chrono::milliseconds t
   while (sample_count < timestamp && state_fsm.is_running()) {
     unsigned   to_send = std::min(zero_buffer.size(), timestamp - sample_count);
     span<cf_t> zeros   = span<cf_t>(zero_buffer.begin(), to_send);
+    static unsigned align_zero_msg_count = 0;
+    ++align_zero_msg_count;
+    if (align_zero_msg_count <= 20 || (align_zero_msg_count % 1000) == 0) {
+      printf("[IQ-SUMMARY SRS-DL-ALIGN-ZEROS] ch%u msg#%u samples=%u target_ts=%lu current_sample_count=%lu\n",
+             channel_id,
+             align_zero_msg_count,
+             to_send,
+             timestamp,
+             sample_count.load());
+      fflush(stdout);
+    }
     transmit_samples(zeros);
     count += zeros.size();
   }
@@ -311,6 +383,12 @@ void radio_zmq_tx_channel::transmit(span<const cf_t> data)
 
   logger.debug("Requested to transmit {} samples.", data.size());
 
+  static unsigned dl_into_zmq_msg_count = 0;
+  ++dl_into_zmq_msg_count;
+  if (dl_into_zmq_msg_count <= 20 || (dl_into_zmq_msg_count % 1000) == 0) {
+    print_dl_iq_input_summary("SRS-DL-INTO-ZMQ", channel_id, dl_into_zmq_msg_count, data);
+  }
+
   // Protect concurrent alignment and transmit.
   std::scoped_lock lock(transmit_alignment_mutex);
 
@@ -326,6 +404,7 @@ void radio_zmq_tx_channel::transmit(span<const cf_t> data)
 
 void radio_zmq_tx_channel::start(uint64_t init_time)
 {
+  printf("[ZMQ-TRACE STEP-6] radio_zmq_tx_channel::start() ch%u entered — run_async() about to fire\n", channel_id); fflush(stdout);
   stop_control.reset();
 
   sample_count = init_time;

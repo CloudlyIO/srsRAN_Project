@@ -21,6 +21,7 @@
  */
 
 #include "radio_zmq_rx_stream.h"
+#include <cstdio>
 #include "srsran/srsvec/conversion.h"
 
 using namespace srsran;
@@ -68,10 +69,14 @@ void radio_zmq_rx_stream::stop()
 
 void radio_zmq_rx_stream::start(baseband_gateway_timestamp init_time)
 {
+  printf("[ZMQ-TRACE STEP-3] radio_zmq_rx_stream::start() entered, init_time=%lu\n", (unsigned long)init_time); fflush(stdout);
   sample_count = init_time;
   for (auto& channel : channels) {
+    printf("[ZMQ-TRACE STEP-3] calling rx_channel->start()\n"); fflush(stdout);
     channel->start();
+    printf("[ZMQ-TRACE STEP-3] rx_channel->start() returned\n"); fflush(stdout);
   }
+  printf("[ZMQ-TRACE STEP-3] radio_zmq_rx_stream::start() done\n"); fflush(stdout);
 }
 
 baseband_gateway_receiver::metadata radio_zmq_rx_stream::receive(baseband_gateway_buffer_writer& data)

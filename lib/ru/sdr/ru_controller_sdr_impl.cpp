@@ -21,6 +21,7 @@
  */
 
 #include "ru_controller_sdr_impl.h"
+#include <cstdio>
 #include "lower_phy/lower_phy_sector.h"
 #include "srsran/gateways/baseband/baseband_gateway_receiver.h"
 #include "srsran/gateways/baseband/baseband_gateway_transmitter.h"
@@ -45,13 +46,16 @@ ru_controller_sdr_impl::ru_controller_sdr_impl(double                           
 
 void ru_controller_sdr_impl::start()
 {
+  printf("[ZMQ-TRACE STEP-1] ru_controller_sdr_impl::start() entered\n"); fflush(stdout);
   srsran_assert(radio, "Null radio");
   srsran_assert(!lower_phy_sectors.empty(), "Empty list of lower phy sectors");
 
   // Start streaming at the given time.
   if (start_time.has_value()) {
+    printf("[ZMQ-TRACE STEP-1] start_time is SET — sleeping until scheduled start time\n"); fflush(stdout);
     // Sleep until the start time.
     std::this_thread::sleep_until(*start_time);
+    printf("[ZMQ-TRACE STEP-1] sleep_until done, proceeding\n"); fflush(stdout);
 
     // Get current radio timestamp.
     baseband_gateway_timestamp current_radio_ts = radio->read_current_time();
@@ -91,7 +95,9 @@ void ru_controller_sdr_impl::start()
   start_ts             = divide_ceil(start_ts, sf_duration) * sf_duration;
 
   // Start radio and lower physical layer at the given timestamp.
+  printf("[ZMQ-TRACE STEP-1] calling radio->start(start_ts=%lu)\n", (unsigned long)start_ts); fflush(stdout);
   radio->start(start_ts);
+  printf("[ZMQ-TRACE STEP-1] radio->start() returned\n"); fflush(stdout);
   for (auto& sector : lower_phy_sectors) {
     sector->get_controller().start(start_ts);
   }

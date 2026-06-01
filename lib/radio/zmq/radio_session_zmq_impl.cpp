@@ -21,6 +21,7 @@
  */
 
 #include "radio_session_zmq_impl.h"
+#include <cstdio>
 
 using namespace srsran;
 
@@ -146,12 +147,18 @@ bool radio_session_zmq_impl::set_rx_gain(unsigned port_id, double gain_dB)
 
 void radio_session_zmq_impl::start(baseband_gateway_timestamp start_time)
 {
+  printf("[ZMQ-TRACE STEP-2] radio_session_zmq_impl::start() entered, start_time=%lu\n", (unsigned long)start_time); fflush(stdout);
   for (auto& gateway : bb_gateways) {
+    printf("[ZMQ-TRACE STEP-2] calling rx_stream.start()\n"); fflush(stdout);
     gateway->get_rx_stream().start(start_time);
+    printf("[ZMQ-TRACE STEP-2] rx_stream.start() returned\n"); fflush(stdout);
   }
   for (auto& gateway : bb_gateways) {
+    printf("[ZMQ-TRACE STEP-2] calling tx_stream.start()\n"); fflush(stdout);
     gateway->get_tx_stream().start(start_time);
+    printf("[ZMQ-TRACE STEP-2] tx_stream.start() returned\n"); fflush(stdout);
   }
+  printf("[ZMQ-TRACE STEP-2] radio_session_zmq_impl::start() done\n"); fflush(stdout);
 }
 
 baseband_gateway_timestamp radio_session_zmq_impl::read_current_time()

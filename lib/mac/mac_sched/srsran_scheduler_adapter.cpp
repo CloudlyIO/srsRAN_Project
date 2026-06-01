@@ -290,7 +290,7 @@ const sched_result& srsran_scheduler_adapter::slot_indication(slot_point slot_tx
 
   const sched_result& res = sched_impl->slot_indication(slot_tx, cell_idx);
 
-  if (res.success) {
+  if (res.success && cell_handlers.contains(cell_idx)) {
     // Store UCI PDUs for later decoding.
     cell_handlers[cell_idx].uci_decoder.store_uci(slot_tx, res.ul.pucchs, res.ul.puschs);
   }

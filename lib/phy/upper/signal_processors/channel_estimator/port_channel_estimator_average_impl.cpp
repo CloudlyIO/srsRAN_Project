@@ -313,6 +313,21 @@ void port_channel_estimator_average_impl::compute_hop(const srsran::resource_gri
     // Extract symbols from resource grid.
     extract_layer_hop_rx_pilots(rx_pilots, grid, port, cfg_local, hop, i_layer);
 
+    // [MSG3-DMRS] Print raw received vs reference DMRS IQ for first CDM group, first symbol
+    {
+      unsigned i_cdm_dbg = i_layer / 2;
+      if (nof_dmrs_symbols > 0 && i_layer == 0) {
+        span<const cf_t> rx  = rx_pilots.get_symbol(0, i_cdm_dbg);
+        span<const cf_t> ref = pilots.get_symbol(0, 0);
+        unsigned n = std::min<unsigned>(3, std::min(rx.size(), ref.size()));
+        for (unsigned k = 0; k < n; ++k) {
+          printf("[MSG3-DMRS-RX] sym0 k=%u rx=(%.6f,%.6f) ref=(%.6f,%.6f) ratio_re=%.4f\n",
+                 k, rx[k].real(), rx[k].imag(), ref[k].real(), ref[k].imag(),
+                 (ref[k].real() != 0.0f) ? rx[k].real() / ref[k].real() : 0.0f);
+        }
+      }
+    }
+
     unsigned i_cdm = i_layer / 2;
     for (unsigned i_dmrs = 0; i_dmrs != nof_dmrs_symbols; ++i_dmrs) {
       epre += srsvec::average_power(rx_pilots.get_symbol(i_dmrs, i_cdm)) * rx_pilots.get_symbol(i_dmrs, i_cdm).size();
@@ -342,6 +357,24 @@ void port_channel_estimator_average_impl::compute_hop(const srsran::resource_gri
   // Compensate the CFO. Recall that this method updates pilot_products and pilots_lse.
   compensate_cfo_and_accumulate(pilots, pattern_symbols, first_symbol, last_symbol, cfo_hop);
 
+  // [PILOTLSE-DEBUG] Print raw pilots_lse vs H_true=rx*conj(ref) BEFORE total_scaling
+  {
+    static bool pilotlse_printed = false;
+    if (!pilotlse_printed && nof_tx_layers >= 1) {
+      pilotlse_printed = true;
+      span<const cf_t> lse0  = pilots_lse.get_symbol(0, 0);
+      span<const cf_t> rx0   = rx_pilots.get_symbol(0, 0);
+      span<const cf_t> ref0  = pilots.get_symbol(0, 0);
+      unsigned n = std::min<unsigned>(4, lse0.size());
+      for (unsigned k = 0; k < n; ++k) {
+        cf_t H_true = (std::abs(ref0[k]) > 1e-9f) ? rx0[k] * std::conj(ref0[k]) / (std::norm(ref0[k])) : cf_t{0,0};
+        printf("[PILOTLSE-DEBUG] k=%u lse=(%.6f,%.6f) H_true=rx*conj(ref)/|ref|^2=(%.6f,%.6f) beta_scaling=%.4f nof_dmrs_syms=%u\n",
+               k, lse0[k].real(), lse0[k].imag(), H_true.real(), H_true.imag(),
+               beta_scaling, nof_dmrs_symbols);
+      }
+    }
+  }
+
   // Select and resize the storage for the estimated frequency-domain channel coefficients.
   re_measurement<cf_t>& freq_response = (hop == 0) ? dynamic_cast<re_measurement<cf_t>&>(freq_response_hop0)
                                                    : dynamic_cast<re_measurement<cf_t>&>(freq_response_hop1);
@@ -365,11 +398,31 @@ void port_channel_estimator_average_impl::compute_hop(const srsran::resource_gri
       total_scaling /= static_cast<float>(nof_dmrs_symbols);
     }
 
+    // [SCALE-DEBUG] Print nof_dmrs_symbols, total_scaling, and pilots_lse[k=0] BEFORE sc_prod
+    if (i_layer == 0) {
+      static bool scale_printed = false;
+      if (!scale_printed) {
+        scale_printed = true;
+        printf("[SCALE-DEBUG] nof_dmrs=%u nof_lse_syms=%u total_scaling=%.6f beta=%.6f pilots_lse_raw[0]=(%.6f,%.6f)\n",
+               nof_dmrs_symbols, nof_lse_symbols, total_scaling, beta_scaling,
+               pilots_lse.get_symbol(0, i_layer)[0].real(), pilots_lse.get_symbol(0, i_layer)[0].imag());
+      }
+    }
+
     // Apply frequency domain processing.
     for (unsigned i_symbol = 0; i_symbol != nof_lse_symbols; ++i_symbol) {
       srsvec::sc_prod(
           pilots_lse.get_symbol(i_symbol, i_layer), pilots_lse.get_symbol(i_symbol, i_layer), total_scaling);
 
+      // [FD-DEBUG] Print fd_smoothing strategy being used (fires once, first symbol, first layer)
+      if (i_symbol == 0 && i_layer == 0) {
+        static bool fd_strategy_printed = false;
+        if (!fd_strategy_printed) {
+          fd_strategy_printed = true;
+          printf("[FD-DEBUG] fd_smoothing_strategy=%d (0=filter,1=mean,2=none)\n",
+                 static_cast<int>(fd_smoothing_strategy));
+        }
+      }
       // Apply a smoothing strategy to remove some noise ("high-time" components). Note that pilots_lse and
       // filtered_pilots_lse have some empty space at both sides, which we include with the enlarged version.
       apply_fd_smoothing(enlarged_filtered_pilots_lse.get_symbol(i_symbol, i_layer),
@@ -449,6 +502,15 @@ std::optional<float> port_channel_estimator_average_impl::preprocess_pilots_and_
 
   for (unsigned i_layer = start_layer; i_layer != stop_layer; ++i_layer) {
     // Match received and transmitted pilots in the first DM-RS symbol.
+    // [PREPROC-DEBUG] ref[0] for sym2 and sym7
+    if (i_layer == start_layer) {
+      printf("[PREPROC-DEBUG] sym2 ref[0]=(%.6f,%.6f) rx[0]=(%.6f,%.6f)\n",
+             pilots.get_symbol(hop_offset, i_layer)[0].real(), pilots.get_symbol(hop_offset, i_layer)[0].imag(),
+             rx_pilots.get_symbol(0, i_cdm)[0].real(), rx_pilots.get_symbol(0, i_cdm)[0].imag());
+      printf("[PREPROC-DEBUG] sym7 ref[0]=(%.6f,%.6f) rx[0]=(%.6f,%.6f)\n",
+             pilots.get_symbol(hop_offset + 1, i_layer)[0].real(), pilots.get_symbol(hop_offset + 1, i_layer)[0].imag(),
+             rx_pilots.get_symbol(1, i_cdm)[0].real(), rx_pilots.get_symbol(1, i_cdm)[0].imag());
+    }
     srsvec::prod_conj(
         pilots_lse.get_symbol(0, i_layer), rx_pilots.get_symbol(0, i_cdm), pilots.get_symbol(hop_offset, i_layer));
   }
@@ -492,6 +554,9 @@ void port_channel_estimator_average_impl::compensate_cfo_and_accumulate(
     unsigned                                  last_hop_symbol,
     std::optional<float>                      cfo)
 {
+  // [CFO-DEBUG] Confirm whether CFO has value (1) or returns early (0)
+  printf("[CFO-DEBUG] cfo.has_value=%d\n", cfo.has_value() ? 1 : 0);
+
   if (!cfo.has_value()) {
     // Nothing to do.
     return;
@@ -520,7 +585,17 @@ void port_channel_estimator_average_impl::compensate_cfo_and_accumulate(
     }
 
     if (td_interpolation_strategy == port_channel_estimator_td_interpolation_strategy::average) {
+      // [ACCUM-DEBUG] Print before and after adding symbol 7
+      if (i_layer == 0) {
+        printf("[ACCUM-DEBUG] before_add sym7: lse[0]=(%.6f,%.6f) tmp[0]=(%.6f,%.6f)\n",
+               pilots_lse.get_symbol(0, 0)[0].real(), pilots_lse.get_symbol(0, 0)[0].imag(),
+               temp_pilot_products[0].real(), temp_pilot_products[0].imag());
+      }
       srsvec::add(pilots_lse.get_symbol(0, i_layer), temp_pilot_products, pilots_lse.get_symbol(0, i_layer));
+      if (i_layer == 0) {
+        printf("[ACCUM-DEBUG] after_add  sym7: lse[0]=(%.6f,%.6f)\n",
+               pilots_lse.get_symbol(0, 0)[0].real(), pilots_lse.get_symbol(0, 0)[0].imag());
+      }
     }
   }
 
@@ -537,6 +612,15 @@ void port_channel_estimator_average_impl::compensate_cfo_and_accumulate(
         temp_pilot_products = pilots_lse.get_symbol(i_dmrs, i_layer);
       }
 
+      // [COMBINE-DEBUG] Print pilots ref and rx for sym11 to diagnose phase flip
+      if (i_layer == 0) {
+        printf("[COMBINE-DEBUG] i_dmrs=%u hop_off=%u ref[0]=(%.6f,%.6f) rx[0]=(%.6f,%.6f)\n",
+               i_dmrs, hop_offset,
+               pilots.get_symbol(hop_offset + i_dmrs, i_layer)[0].real(),
+               pilots.get_symbol(hop_offset + i_dmrs, i_layer)[0].imag(),
+               rx_pilots.get_symbol(i_dmrs, i_cdm)[0].real(),
+               rx_pilots.get_symbol(i_dmrs, i_cdm)[0].imag());
+      }
       srsvec::prod_conj(
           temp_pilot_products, rx_pilots.get_symbol(i_dmrs, i_cdm), pilots.get_symbol(hop_offset + i_dmrs, i_layer));
       if (compensate_cfo && cfo.has_value()) {
@@ -553,6 +637,12 @@ void port_channel_estimator_average_impl::compensate_cfo_and_accumulate(
   };
 
   dmrs_mask.for_each(i_dmrs_1 + 1, last_hop_symbol, combine_pilots);
+
+  // [ACCUM-DEBUG] Final pilots_lse after all symbols accumulated
+  if (nof_layers >= 1) {
+    printf("[ACCUM-DEBUG] final after all syms: lse[0]=(%.6f,%.6f)\n",
+           pilots_lse.get_symbol(0, 0)[0].real(), pilots_lse.get_symbol(0, 0)[0].imag());
+  }
 
   if (nof_layers > 1) {
     average_pairs(pilots_lse);
@@ -808,6 +898,22 @@ static float estimate_noise(const dmrs_symbol_list&                   pilots,
     // Estimate receiver error as the difference between the received pilots and the regenerated ones.
     unsigned         i_cdm            = start_layer / 2;
     span<const cf_t> symbol_rx_pilots = rx_pilots.get_symbol(i_dmrs, i_cdm);
+    // [NOISE-DEBUG] Print first 4 rx vs predicted to diagnose noise source
+    if (i_dmrs == 0 && start_layer == 0) {
+      span<const cf_t> sym_pilots_dbg = pilots.get_symbol(hop_offset + i_dmrs, start_layer);
+      unsigned n_dbg = std::min<unsigned>(4, std::min({symbol_rx_pilots.size(), noise_samples.size(), sym_pilots_dbg.size()}));
+      for (unsigned k = 0; k < n_dbg; ++k) {
+        cf_t H_true = (std::abs(sym_pilots_dbg[k]) > 1e-9f)
+                          ? symbol_rx_pilots[k] / sym_pilots_dbg[k]
+                          : cf_t{0, 0};
+        printf("[NOISE-DEBUG] k=%u rx=(%.6f,%.6f) predicted=(%.6f,%.6f) H_est=(%.6f,%.6f) ref=(%.6f,%.6f) H_true=(%.6f,%.6f)\n",
+               k, symbol_rx_pilots[k].real(), symbol_rx_pilots[k].imag(),
+               noise_samples[k].real(), noise_samples[k].imag(),
+               scaled_estimates.get_slice(0)[k].real(), scaled_estimates.get_slice(0)[k].imag(),
+               sym_pilots_dbg[k].real(), sym_pilots_dbg[k].imag(),
+               H_true.real(), H_true.imag());
+      }
+    }
     srsvec::subtract(noise_samples, symbol_rx_pilots, noise_samples);
 
     // Accumulate received power.

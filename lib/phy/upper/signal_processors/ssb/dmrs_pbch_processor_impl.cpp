@@ -52,6 +52,7 @@ void dmrs_pbch_processor_impl::mapping(const std::array<cf_t, NOF_RE>& r,
                                        resource_grid_writer&           grid,
                                        const config_t&                 args) const
 {
+  printf(">>> [SSB-TX] sfn=%u slot=%u symbol=%u ssb_idx=%u pci=%u\n");
   // Calculate index shift.
   uint32_t v = args.phys_cell_id % 4;
 

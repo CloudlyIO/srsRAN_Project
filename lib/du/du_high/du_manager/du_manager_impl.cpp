@@ -71,6 +71,14 @@ void du_manager_impl::start()
 
   logger.info("DU manager starting...");
 
+  // Set up callback so du_setup_procedure can signal when cells are configured
+  // (configure_du_cells() + F1 setup done) without waiting for cell activation.
+  ctxt.on_cells_configured = [this]() {
+    std::lock_guard<std::mutex> lock(mutex);
+    ctxt.cells_configured = true;
+    cvar.notify_all();
+  };
+
   if (not params.services.du_mng_exec.execute([this]() {
         main_ctrl_loop.schedule([this](coro_context<async_task<void>>& ctx) {
           CORO_BEGIN(ctx);
@@ -89,9 +97,10 @@ void du_manager_impl::start()
     report_fatal_error("Unable to initiate DU setup procedure");
   }
 
-  // Block waiting for DU setup to complete.
+  // Block until cells are configured (MAC cells exist, FAPI handlers can be registered)
+  // or until full setup completes — whichever comes first.
   std::unique_lock<std::mutex> lock(mutex);
-  cvar.wait(lock, [this]() { return ctxt.running; });
+  cvar.wait(lock, [this]() { return ctxt.cells_configured || ctxt.running; });
 
   logger.info("DU manager started successfully.");
 }

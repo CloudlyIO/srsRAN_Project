@@ -84,27 +84,25 @@ mac_cell_processor::mac_cell_processor(const mac_cell_creation_request& cell_cfg
 
 async_task<void> mac_cell_processor::start()
 {
-  // Notify scheduler about activation.
-  // Note: This is done in the control executor context to avoid concurrency with other CTRL procedures.
-  sched.handle_cell_activation(cell_cfg.cell_index);
+  return launch_async([this](coro_context<async_task<void>>& ctx) {
+    CORO_BEGIN(ctx);
 
-  return execute_and_continue_on_blocking(
-      cell_exec,
-      ctrl_exec,
-      timers,
-      [this]() noexcept SRSRAN_RTSAN_NONBLOCKING {
-        if (state != cell_state::inactive) {
-          // No-op.
-          return;
-        }
+    // Notify scheduler (ctrl_exec context — correct, no concurrency with other CTRL procedures).
+    sched.handle_cell_activation(cell_cfg.cell_index);
 
-        state = cell_state::active;
-        logger.info("cell={}: Cell was activated", fmt::underlying(cell_cfg.cell_index));
-      },
-      [this]() {
-        logger.warning("cell={}: Postponed cell start operation. Cause: Task queue is full",
-                       fmt::underlying(cell_cfg.cell_index));
-      });
+    // Activate directly from ctrl_exec rather than dispatching to cell_exec via
+    // execute_and_continue_on_blocking. In sequential baseband mode, cell_exec
+    // (mac_cell_exec) sits at lower priority than slot_ind_exec on the same
+    // priority_task_strand, causing permanent starvation when slot indications
+    // flood rt_prio_exec during ZMQ zero-fill. slot_ind_exec returns early for
+    // inactive cells so there is no concurrent write-read race on 'state' here.
+    if (state == cell_state::inactive) {
+      state = cell_state::active;
+      logger.info("cell={}: Cell was activated", fmt::underlying(cell_cfg.cell_index));
+    }
+
+    CORO_RETURN();
+  });
 }
 
 async_task<void> mac_cell_processor::stop()
