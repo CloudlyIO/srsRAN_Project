@@ -175,6 +175,10 @@ inline dmrs_information make_dmrs_info_common(const pusch_time_domain_resource_a
     // Get DM-RS symbols.
     pdsch_dmrs_symbol_mask_mapping_type_A_single_configuration dmrscfg{};
     dmrscfg.typeA_pos                         = dmrs_typeA_pos;
+    // [CLOUDLYRAN FIX] Use pos2 (3 DMRS symbols: sym2, sym7, sym11) for Msg3 common PUSCH.
+    // OAI NR-UE transmits DMRS at sym2+sym7+sym11 (reads pos2 from SIB1 PUSCH-ConfigCommon).
+    // gNB must match this so channel estimation sees actual DMRS at all 3 positions.
+    // td_strategy=interpolate handles per-symbol ZMQ timing jitter across the 3 DMRS positions.
     dmrscfg.additional_position               = dmrs_additional_positions::pos2;
     dmrscfg.last_symbol                       = pusch_td_cfg.symbols.stop();
     dmrscfg.lte_crs_match_around              = false;

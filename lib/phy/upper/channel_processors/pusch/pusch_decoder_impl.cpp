@@ -350,6 +350,18 @@ void pusch_decoder_impl::fork_codeblock_task(unsigned cb_id)
     }
 
     // Try to decode.
+    // [LLR-DEBUG] Print first 16 LLR values entering LDPC, plus metadata.
+    // LLR values near ±100 = high confidence; near 0 = uncertain.
+    // All same sign = correct; random signs = scrambling/data mismatch.
+    {
+      unsigned print_n = std::min<unsigned>(16, cb_llrs.size());
+      printf("[LLR-DEBUG] new_data=%d cb_len=%u msg_len=%u nof_data=%u llrs[0..%u]:",
+             (int)current_config.new_data, cb_length, msg_length, nof_data_bits, print_n);
+      for (unsigned i = 0; i < print_n; ++i) {
+        printf(" %d", (int)cb_llrs[i].to_int());
+      }
+      printf("\n");
+    }
     std::optional<unsigned> nof_iters;
     auto                    decoder_ptr = decoder_pool->get();
     if (decoder_ptr) {
@@ -452,6 +464,16 @@ void pusch_decoder_impl::join_and_notify()
                 to_string(internal_states::decoding),
                 to_string(internal_states::decoded),
                 to_string(previous_state));
+
+  // [CRC-RESULT] Print TB CRC outcome — the definitive pass/fail for every PUSCH decode.
+  // tb_crc=OK  → LDPC decoded correctly, transport block delivered to MAC
+  // tb_crc=KO  → LDPC failed, HARQ retransmission will be requested
+  printf("[CRC-RESULT] tb_crc=%s nof_cb=%u ldpc_iter_avg=%.1f\n",
+         stats.tb_crc_ok ? "OK" : "KO",
+         stats.nof_codeblocks_total,
+         stats.ldpc_decoder_stats.get_nof_observations() > 0
+             ? static_cast<float>(stats.ldpc_decoder_stats.get_mean())
+             : 0.0f);
 
   // Finally report decoding result.
   result_notifier->on_sch_data(stats);

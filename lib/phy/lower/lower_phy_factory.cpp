@@ -133,12 +133,26 @@ public:
     srsran_assert(dl_proc, "Failed to create DL processor.");
 
     // Prepare uplink processor configuration.
+    // [CLOUDLYRAN EXPERIMENT/FIX] Disable UL NR phase compensation (TS 38.211 §5.4) by setting the
+    // demodulator center frequency to 0 (=> all LUT coefficients = 1, no per-symbol rotation).
+    //
+    // Root cause (proven via DMRS-H-DEBUG): the per-DMRS-symbol channel phase is non-flat
+    // (sym2/7/11 = 135°/202.5°/67.5°, equal |H|, coh=1.0) and NON-LINEAR in symbol index (the long
+    // CP at sym7 produces the kink). That is srsRAN's own UL §5.4 compensation (e^{j2π·ul_freq·t_l})
+    // left UNCANCELLED because the OAI NR-UE does not apply a matching transmit-side compensation
+    // over ZMQ. The residual corrupts every PUSCH symbol's phase and cannot be tracked by DMRS
+    // interpolation, so Msg3 CRC always fails — independent of all channel-estimation work.
+    // DL is unaffected (dl_freq_hz path) and continues to use proper compensation.
+    //
+    // If after this change DMRS-H-DEBUG phases are FLAT across sym2/7/11 and CRC=OK -> confirmed.
+    // If still non-flat -> OAI DOES apply UL comp at a different freq/timing and we must MATCH it
+    // (restore ul_freq_hz and reconcile the carrier/timing reference instead).
     uplink_processor_configuration ul_proc_config = {.sector_id           = config.sector_id,
                                                      .scs                 = config.scs,
                                                      .cp                  = config.cp,
                                                      .rate                = config.srate,
                                                      .bandwidth_prb       = config.bandwidth_rb,
-                                                     .center_frequency_Hz = config.ul_freq_hz,
+                                                     .center_frequency_Hz = 0.0,
                                                      .nof_rx_ports        = config.nof_rx_ports};
 
     // Create uplink processor.

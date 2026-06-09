@@ -176,7 +176,8 @@ void dmrs_pusch_estimator_impl::generate(dmrs_symbol_list&        symbols,
       continue;
     }
 	
-    printf("Raja [gNB DMRS MAP] slot=%u sym=%u first_sym=%u nof_sym=%u\n",
+    printf("Raja [gNB DMRS MAP] sfn=%u slot=%u sym=%u first_sym=%u nof_sym=%u\n",
+             cfg.slot.sfn(),
              cfg.slot.slot_index(),
              ofdm_symbol_index,
              cfg.first_symbol,

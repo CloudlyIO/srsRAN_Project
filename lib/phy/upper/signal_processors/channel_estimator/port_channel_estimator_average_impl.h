@@ -246,6 +246,7 @@ private:
 
   /// Estimated CFO in hertz.
   std::optional<float> cfo_Hz = std::nullopt;
+
 };
 
 } // namespace srsran

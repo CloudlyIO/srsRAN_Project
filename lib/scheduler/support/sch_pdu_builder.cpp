@@ -66,10 +66,11 @@ pusch_config_params srsran::get_pusch_config_f0_0_tc_rnti(const cell_configurati
   pusch.dmrs = make_dmrs_info_common(pusch_td_cfg, cell_cfg.pci, cell_cfg.dmrs_typeA_pos);
 
   if (cell_cfg.ul_cfg_common.init_ul_bwp.pusch_cfg_common) {
-  fmt::print("[MSG3-DBG] gNB Msg3 DMRS symb_pos=0x{:04x} typeA_pos={}\n",
-          pusch.dmrs.dmrs_symb_pos.to_uint64(),
-          (int)cell_cfg.dmrs_typeA_pos);
-}
+    printf("[MSG3-SCHED] Msg3 DMRS symb_pos=0x%04llx typeA_pos=%d tp=%d\n",
+           (unsigned long long)pusch.dmrs.dmrs_symb_pos.to_uint64(),
+           (int)cell_cfg.dmrs_typeA_pos,
+           (int)cell_cfg.use_msg3_transform_precoder());
+  }
 
   pusch.symbols = pusch_td_cfg.symbols;
 

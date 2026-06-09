@@ -474,6 +474,9 @@ std::vector<srs_du::du_cell_config> srsran::generate_du_cell_config(const du_hig
     rach_cfg.rach_cfg_generic.preamble_trans_max    = base_cell.prach_cfg.preamble_trans_max;
     rach_cfg.rach_cfg_generic.power_ramping_step_db = base_cell.prach_cfg.power_ramping_step_db;
     rach_cfg.msg3_transform_precoder                = cell.cell.pusch_cfg.enable_transform_precoding;
+    printf("[TP-CONFIG] enable_transform_precoding=%d => msg3_transform_precoder=%d\n",
+           (int)cell.cell.pusch_cfg.enable_transform_precoding,
+           (int)rach_cfg.msg3_transform_precoder);
     const bool is_long_prach                        = is_long_preamble(
         prach_configuration_get(freq_range, dplx_mode, rach_cfg.rach_cfg_generic.prach_config_index).format);
     // \c is_prach_root_seq_index_l839 and msg1_scs are derived parameters, that depend on the PRACH format. They are

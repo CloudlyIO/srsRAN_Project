@@ -348,6 +348,18 @@ void pusch_processor_impl::process_data(span<uint8_t>                          d
     decoder_config.use_early_stop      = dec_enable_early_stop;
     decoder_config.new_data            = pdu.codeword->new_data;
 
+    // [TBS-DEBUG] Print TBS and LDPC parameters for every PUSCH decode attempt.
+    // TBS mismatch between gNB scheduler and OAI UE => wrong rate-matching => LDPC fails at max iter.
+    printf("[TBS-DEBUG] rnti=0x%04x tbs_bits=%u bg=%u rv=%u nof_cb=%u nof_softbits=%u mod=%u nof_rb=%u\n",
+           (unsigned)pdu.rnti,
+           tbs.value(),
+           (unsigned)decoder_config.base_graph,
+           decoder_config.rv,
+           nof_codeblocks,
+           info.nof_ul_sch_bits.value(),
+           (unsigned)decoder_config.mod,
+           nof_rb);
+
     // Setup decoder.
     decoder_buffer =
         decoder->new_data(data, std::move(rm_buffer), notifier_adaptor.get_sch_data_notifier(), decoder_config);
@@ -387,8 +399,17 @@ void pusch_processor_impl::process_data(span<uint8_t>                          d
   demod_config.dmrs_symb_pos               = pdu.dmrs_symbol_mask;
   demod_config.dmrs_config_type            = demux_config.dmrs;
   
-  fmt::print("[MSG3-DBG] gNB PUSCH decode: rnti=0x{:x} dmrs_symb_pos=0x{:04x} startSym={} nofSym={}\n",
-                pdu.rnti, pdu.dmrs_symbol_mask.to_uint64(), pdu.start_symbol_index, pdu.nof_symbols);
+  printf("[PUSCH-PDU] sfn=%u slot=%u rnti=0x%04x tp=%d mod=%u nid=%u startSym=%u nofSym=%u dmrs_mask=0x%04llx nof_cdm=%u\n",
+         pdu.slot.sfn(),
+         pdu.slot.slot_index(),
+         (unsigned)pdu.rnti,
+         enable_transform_precoding ? 1 : 0,
+         (unsigned)pdu.mcs_descr.modulation,
+         pdu.n_id,
+         pdu.start_symbol_index,
+         pdu.nof_symbols,
+         (unsigned long long)pdu.dmrs_symbol_mask.to_uint64(),
+         ulsch_config.nof_cdm_groups_without_data);
   
   demod_config.nof_cdm_groups_without_data = ulsch_config.nof_cdm_groups_without_data;
   demod_config.n_id                        = pdu.n_id;

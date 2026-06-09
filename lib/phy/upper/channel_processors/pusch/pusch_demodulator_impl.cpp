@@ -24,6 +24,7 @@
 /// \brief PUSCH demodulator implementation definition.
 
 #include "pusch_demodulator_impl.h"
+#include "srsran/adt/bf16.h"
 #include "srsran/phy/upper/channel_processors/pusch/pusch_codeword_buffer.h"
 #include "srsran/phy/upper/channel_processors/pusch/pusch_demodulator_notifier.h"
 #include "srsran/srsvec/simd.h"
@@ -342,6 +343,79 @@ void pusch_demodulator_impl::demodulate(pusch_codeword_buffer&      codeword_buf
     equalizer->equalize(
         eq_re, eq_noise_vars, ch_re, ch_estimates, span<float>(noise_var_estimates).first(nof_rx_ports), 1.0F);
 
+    // [ROT-DIAG] Per-symbol QPSK constellation rotation, QPSK-invariant via 4th power.
+    //   theta = arg(sum_k eq[k]^4)/4  => constellation offset from the 45-deg QPSK grid (mod 90 deg).
+    // Decisive interpretation:
+    //   - theta grows monotonically with symbol index  => uncompensated CFO (deterministic phase walk).
+    //   - theta jumps/resets at DMRS symbols (2,7,11)   => channel-estimate interpolation/anchoring bug.
+    //   - |theta| approaching 45 deg                    => QPSK points sitting on decision boundary => bit errors.
+    // Also reports phase-error spread: if the per-RE phase (mod 90) is tight, it is a pure rotation
+    // (fixable by phase/CFO comp); if wide, the channel estimate itself is corrupted at some REs.
+    {
+      cf_t     acc4    = {0.0F, 0.0F};
+      float    mag_sum = 0.0F;
+      unsigned cnt     = 0;
+      for (unsigned kk = 0, kend = eq_re.size(); kk != kend; ++kk) {
+        cf_t  v = eq_re[kk];
+        float m = std::abs(v);
+        // Skip near-zero (no signal) and gross outliers (near-zero H division blow-ups).
+        if ((m > 0.1F) && (m < 5.0F)) {
+          cf_t v2 = v * v;
+          acc4 += v2 * v2;
+          mag_sum += m;
+          ++cnt;
+        }
+      }
+      if (cnt != 0) {
+        float theta_deg = std::arg(acc4) / 4.0F * 180.0F / static_cast<float>(M_PI);
+        // Coherence: |acc4| / sum(|eq|^4) in [0,1]; ~1 = pure rotation, low = scattered phases.
+        float p4sum = 0.0F;
+        for (unsigned kk = 0, kend = eq_re.size(); kk != kend; ++kk) {
+          float m = std::abs(eq_re[kk]);
+          if ((m > 0.1F) && (m < 5.0F)) {
+            p4sum += m * m * m * m;
+          }
+        }
+        float coh = (p4sum > 0.0F) ? std::abs(acc4) / p4sum : 0.0F;
+        printf("[ROT-DIAG] sym=%u theta_deg=%.2f coh=%.3f mean_mag=%.3f cnt=%u\n",
+               i_symbol, theta_deg, coh, mag_sum / static_cast<float>(cnt), cnt);
+      }
+    }
+
+    // [RAW-RX-DEBUG] Print raw received data REs (before equalization) for first data symbol.
+    // These are what OAI actually sent (DFT-spread). For TP PUSCH + flat ZMQ channel,
+    // ch_re[k] ≈ DFT{data}[k] which should have |ch_re[k]| ≈ 1 on average.
+    // All zeros → OAI didn't transmit on this slot. Wrong magnitudes → slot/PRB misalign.
+    static int raw_rx_count = 0;
+    if (raw_rx_count < 2 && ch_re.get_slice(0).size() >= 4) {
+      span<const cbf16_t> raw = ch_re.get_slice(0);
+      // cbf16_t stores real/imag as bf16_t; use to_float() for conversion.
+      printf("[RAW-RX-DEBUG] sym=%u nof_re=%u raw[0]=(%.4f,%.4f) raw[1]=(%.4f,%.4f) raw[2]=(%.4f,%.4f) raw[3]=(%.4f,%.4f)\n",
+             i_symbol, nof_re_symbol,
+             to_float(raw[0].real), to_float(raw[0].imag),
+             to_float(raw[1].real), to_float(raw[1].imag),
+             to_float(raw[2].real), to_float(raw[2].imag),
+             to_float(raw[3].real), to_float(raw[3].imag));
+      ++raw_rx_count;
+    }
+    if (raw_rx_count >= 2) raw_rx_count = 0;
+
+    // [EQ-DEBUG] Print first data symbol's first 4 equalized REs before IDFT.
+    // These should cluster near QPSK constellation (±0.707,±0.707) if channel est is correct.
+    // If random phases → H_est wrong; if all near zero → signal missing; if scattered → TP mismatch.
+    static int eq_print_count = 0;
+    if (eq_print_count < 4 && eq_re.size() >= 4) {
+      printf("[EQ-DEBUG] sym=%u tp=%d eq[0]=(%.4f,%.4f) eq[1]=(%.4f,%.4f) eq[2]=(%.4f,%.4f) eq[3]=(%.4f,%.4f)\n",
+             i_symbol,
+             config.enable_transform_precoding ? 1 : 0,
+             eq_re[0].real(), eq_re[0].imag(),
+             eq_re[1].real(), eq_re[1].imag(),
+             eq_re[2].real(), eq_re[2].imag(),
+             eq_re[3].real(), eq_re[3].imag());
+      ++eq_print_count;
+    }
+    if (eq_print_count >= 4) eq_print_count = 0;  // reset after each PUSCH decode
+
     // Revert transform precoding for the entire OFDM symbol.
     if (config.enable_transform_precoding) {
       srsran_assert(config.nof_tx_layers == 1,
@@ -350,6 +424,22 @@ void pusch_demodulator_impl::demodulate(pusch_codeword_buffer&      codeword_buf
       precoder->deprecode_ofdm_symbol(eq_re, eq_re);
       precoder->deprecode_ofdm_symbol_noise(eq_noise_vars, eq_noise_vars);
     }
+
+    // [POST-IDFT-DEBUG] Print ALL equalized REs after IDFT for first PUSCH decode.
+    // With TP=1 these are the DFT-spread-reverted symbols — should be clean QPSK (±0.707,±0.707).
+    // Print all nof_re_symbol REs for the first symbol only to spot any phase rotation pattern.
+    static int post_idft_count = 0;
+    if (post_idft_count < 1) {
+      printf("[POST-IDFT-ALL] sym=%u tp=%d nof_re=%u\n",
+             i_symbol, config.enable_transform_precoding ? 1 : 0, nof_re_symbol);
+      for (unsigned k = 0; k < eq_re.size() && k < 200; ++k) {
+        printf("[POST-IDFT-RE] k=%u (%.4f,%.4f) mag=%.4f\n",
+               k, eq_re[k].real(), eq_re[k].imag(),
+               std::sqrt(eq_re[k].real()*eq_re[k].real() + eq_re[k].imag()*eq_re[k].imag()));
+      }
+      ++post_idft_count;
+    }
+    if (post_idft_count >= 1) post_idft_count = 0;
 
     // Estimate post equalization Signal-to-Interference-plus-Noise Ratio.
     if (compute_post_eq_sinr) {
@@ -382,6 +472,37 @@ void pusch_demodulator_impl::demodulate(pusch_codeword_buffer&      codeword_buf
 
       // Build LLRs from channel symbols.
       demapper->demodulate_soft(codeword, eq_re_block, eq_noise_vars_block, config.modulation);
+
+      // [LLR-STATS] Print LLR histogram once per PUSCH (first block only) to diagnose decoding.
+      // Healthy QPSK: LLRs should have |LLR| > 1 for most bits, sign determined by constellation.
+      // If |LLR| ~ 0 for all bits → SNR too low. If many sign-flips → phase error in equalization.
+      static int llr_stats_count = 0;
+      if (llr_stats_count < 1 && !codeword.empty()) {
+        int hist[8] = {0};  // bins: [0,4), [4,8), ..., [28,32), [32+]
+        float sum_abs = 0.0f;
+        int n_zero = 0, n_pos = 0, n_neg = 0;
+        for (auto& llr : codeword) {
+          int v = llr.to_value_type();
+          if (v == 0) ++n_zero;
+          else if (v > 0) ++n_pos;
+          else ++n_neg;
+          int av = std::abs(v);
+          sum_abs += av;
+          int bin = std::min(av / 4, 7);
+          ++hist[bin];
+        }
+        printf("[LLR-STATS] sym=%u n=%zu mean_abs=%.2f n_zero=%d n_pos=%d n_neg=%d\n",
+               i_symbol, codeword.size(), sum_abs / codeword.size(), n_zero, n_pos, n_neg);
+        printf("[LLR-HIST] [0-3]=%d [4-7]=%d [8-11]=%d [12-15]=%d [16-19]=%d [20-23]=%d [24-27]=%d [28+]=%d\n",
+               hist[0], hist[1], hist[2], hist[3], hist[4], hist[5], hist[6], hist[7]);
+        // Print first 32 raw LLR values
+        printf("[LLR-RAW]");
+        for (unsigned li = 0; li < codeword.size() && li < 32; ++li)
+          printf(" %d", (int)codeword[li].to_value_type());
+        printf("\n");
+        ++llr_stats_count;
+      }
+      if (llr_stats_count >= 1) llr_stats_count = 0;
 
       // Calculate EVM only if it is available.
       if (evm_calc) {

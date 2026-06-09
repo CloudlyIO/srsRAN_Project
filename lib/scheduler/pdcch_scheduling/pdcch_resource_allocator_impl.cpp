@@ -26,8 +26,24 @@
 #include "pdcch_slot_resource_allocator.h"
 #include "srsran/ran/pdcch/cce_to_prb_mapping.h"
 #include "srsran/ran/pdcch/pdcch_candidates.h"
+#include "srsran/srslog/srslog.h"
 
 using namespace srsran;
+
+// Helper: log CCE allocation for UL/DL PDCCH (debug aid — cross-check with OAI [CCE-CANDIDATES] log).
+// Uses "MAC" logger which is already wired to the gnb log file via mac_level: debug/info in YAML.
+static void log_cce_alloc(const char* dir, rnti_t rnti, const search_space_configuration& ss,
+                          const coreset_configuration& cs, unsigned ncce, aggregation_level al)
+{
+  srslog::fetch_basic_logger("MAC").info(
+      "[CCE-ALLOC] {} rnti=0x{:04x} SS#{} CS#{} CCE={} AL={} is_css={}",
+      dir, to_value(rnti),
+      static_cast<unsigned>(ss.get_id()),
+      static_cast<unsigned>(cs.id),
+      ncce,
+      (1U << static_cast<unsigned>(al)),
+      ss.is_common_search_space());
+}
 
 pdcch_resource_allocator_impl::pdcch_resource_allocator_impl(const cell_configuration& cell_cfg_) : cell_cfg(cell_cfg_)
 {
@@ -203,6 +219,7 @@ pdcch_ul_information* pdcch_resource_allocator_impl::alloc_ul_pdcch_helper(cell_
     slot_alloc.result.dl.ul_pdcchs.pop_back();
     return nullptr;
   }
+  log_cce_alloc("UL", rnti, ss_cfg, cs_cfg, pdcch.ctx.cces.ncce, pdcch.ctx.cces.aggr_lvl);
   return &pdcch;
 }
 
@@ -252,6 +269,7 @@ pdcch_dl_information* pdcch_resource_allocator_impl::alloc_dl_pdcch_helper(cell_
     slot_alloc.result.dl.dl_pdcchs.pop_back();
     return nullptr;
   }
+  log_cce_alloc("DL", rnti, ss_cfg, cs_cfg, pdcch.ctx.cces.ncce, pdcch.ctx.cces.aggr_lvl);
   return &pdcch;
 }
 

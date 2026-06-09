@@ -585,13 +585,15 @@ create_ul_processor_factory(const upper_phy_factory_configuration& config,
     pusch_equalizer_algorithm_type = channel_equalizer_algorithm_type::mmse;
   }
 
+  // [RAJA-ZMQ] Hardcode fd_strategy=none: ZMQ timing delay causes a phase ramp
+  // across DMRS subcarriers. Any smoothing (filter/mean) averages away this ramp,
+  // making residuals appear as noise => SINR ~ -12 dB.
+  // With none, each H[k] is used as-is => correct phase per subcarrier => SINR improves.
   port_channel_estimator_fd_smoothing_strategy pusch_chan_estimator_fd_strategy =
-      port_channel_estimator_fd_smoothing_strategy::filter;
-  if (config.pusch_channel_estimator_td_strategy == "none") {
-    pusch_chan_estimator_fd_strategy = port_channel_estimator_fd_smoothing_strategy::none;
-  } else if (config.pusch_channel_estimator_td_strategy == "mean") {
-    pusch_chan_estimator_fd_strategy = port_channel_estimator_fd_smoothing_strategy::mean;
-  }
+      port_channel_estimator_fd_smoothing_strategy::none;
+  printf("[RAJA-FD-STRATEGY] fd_strategy forced to NONE (ZMQ fix). config_str='%s'\n",
+         config.pusch_channel_estimator_fd_strategy.c_str());
+  (void)config.pusch_channel_estimator_fd_strategy; // suppress unused warning
 
   port_channel_estimator_td_interpolation_strategy pusch_chan_estimator_td_strategy =
       port_channel_estimator_td_interpolation_strategy::average;

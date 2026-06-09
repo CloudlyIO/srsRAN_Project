@@ -101,5 +101,32 @@ baseband_gateway_receiver::metadata radio_zmq_rx_stream::receive(baseband_gatewa
   // Increment the number of samples.
   sample_count += data.get_nof_samples();
 
+  // [ZMQ-PWR-MONITOR] Compute received power. Prints every 10th high-power block
+  // to show exactly when OAI is transmitting. At 30.72 MHz, 1 slot = 30720 samples.
+  // PRACH/PUSCH from OAI arrive at epre ~ 4e-4; silence/noise ~ 1e-7.
+  {
+    static constexpr float    PWR_THRESH  = 2e-6f; // clearly above noise, below OAI signal
+    static constexpr unsigned STRIDE      = 10;    // print every 10th qualifying block
+    static unsigned call_idx   = 0;
+    static unsigned high_count = 0;
+    ++call_idx;
+    // cf_buffer has last-received channel's cf_t samples (single-channel ZMQ: ch 0).
+    unsigned nof = data.get_channel_buffer(0).size();
+    span<const cf_t> view = span<const cf_t>(cf_buffer).first(nof);
+    float power = 0.0f;
+    for (const cf_t& s : view) {
+      power += s.real() * s.real() + s.imag() * s.imag();
+    }
+    if (nof > 0) power /= nof;
+    if (power > PWR_THRESH) {
+      ++high_count;
+      if (high_count % STRIDE == 1) {
+        uint64_t blk_start = sample_count - nof; // sample_count already incremented
+        printf("[ZMQ-PWR] sample=%llu n=%u epre=%.4e call=%u\n",
+               (unsigned long long)blk_start, nof, power, call_idx);
+      }
+    }
+  }
+
   return ret;
 }
